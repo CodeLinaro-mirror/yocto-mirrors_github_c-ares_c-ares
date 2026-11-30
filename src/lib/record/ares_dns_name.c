@@ -67,6 +67,15 @@ static ares_status_t ares_nameoffset_create(ares_llist_t **list,
     return ARES_SUCCESS;
   }
 
+  /* Never record the bare root name as a compression target.  The root is a
+   * single zero octet, which is always shorter than a 2-octet pointer to it
+   * (RFC 1035 4.1.4), so a root name must always be written in full.  Since
+   * no root entry exists, ares_nameoffset_find() can also never match a
+   * suffix that is only the root label of a longer name. */
+  if (ares_streq(name, ".")) {
+    return ARES_SUCCESS;
+  }
+
   if (*list == NULL) {
     *list = ares_llist_create(ares_nameoffset_free);
   }
@@ -143,6 +152,20 @@ static const ares_nameoffset_t *ares_nameoffset_find(ares_llist_t *list,
      * "my.example.com" is, so we look for the preceding "." */
     if (prefix_len != 0 && name[prefix_len - 1] != '.') {
       continue;
+    }
+
+    /* That "." must be a real label separator, not an escaped "\." inside a
+     * label (RFC 1035 5.1), or the pointer would replace part of a label
+     * rather than a list of whole labels (RFC 1035 4.1.4).  It is escaped if
+     * an odd number of backslashes immediately precede it. */
+    if (prefix_len != 0) {
+      size_t num_bs = 0;
+      while (num_bs < prefix_len - 1 && name[prefix_len - 2 - num_bs] == '\\') {
+        num_bs++;
+      }
+      if (num_bs % 2 != 0) {
+        continue;
+      }
     }
 
     longest_match = val;
